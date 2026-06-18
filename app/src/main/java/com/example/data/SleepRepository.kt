@@ -160,6 +160,7 @@ class SleepRepository(private val sleepDao: SleepDao) {
                     screenOnTime = yesterdayScreenOn,
                     ambientLight = 1.2f,
                     deviceMovement = 0.4f,
+                    wakeMotion = 0.8f,
                     estimatedBedtime = estPair.first,
                     estimatedWakeTime = estPair.second,
                     actualBedtime = null,

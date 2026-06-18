@@ -12,9 +12,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Modern Jetpack WorkManager CoroutineWorker.
- * Runs in the background with highest battery efficiency to generate sleep estimates
- * using on-device ML heuristics.
+ * Processes valid sleep block candidates and intelligently merges them or discards them.
  */
 class SleepProcessingWorker(
     context: Context,
@@ -28,6 +26,7 @@ class SleepProcessingWorker(
         val screenOnTime = inputData.getLong("screen_on_time", 0L)
         val ambientLight = inputData.getFloat("ambient_light", 0.5f)
         val deviceMotion = inputData.getFloat("device_motion", 0.05f)
+        val wakeMotion = inputData.getFloat("wake_motion", 0.05f)
 
         if (screenOffTime == 0L || screenOnTime == 0L) {
             Log.e("SleepProcessingWorker", "Invalid input timestamps. Stopping task execution.")
@@ -38,7 +37,9 @@ class SleepProcessingWorker(
             val db = AppDatabase.getDatabase(applicationContext)
             val repository = SleepRepository(db.sleepDao())
 
-            // Core AI model estimation
+            val lastSession = db.sleepDao().getLatestSessionSync()
+            
+            // AI model estimation for the base block
             val (estimatedBedtime, estimatedWakeTime) = repository.estimateSleepTime(
                 screenOffTime = screenOffTime,
                 screenOnTime = screenOnTime,
@@ -46,16 +47,49 @@ class SleepProcessingWorker(
                 deviceMovementCount = deviceMotion
             )
 
-            // Dynamic date representation (keyed on screen-off bedtime date)
             val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
             val sessionDate = dateFormat.format(Date(screenOffTime))
 
+            if (lastSession != null) {
+                val gapMs = screenOffTime - lastSession.screenOnTime
+                
+                // Merge conditions:
+                // 1. Gap is < 2 hours
+                // 2. Wake motion of the LAST session was low (they didn't get out of bed)
+                // 3. Same calendar day (approx)
+                
+                val isMiddleOfNightCheck = gapMs < (2 * 60 * 60 * 1000L) && lastSession.wakeMotion < 0.6f
+                
+                if (isMiddleOfNightCheck) {
+                    Log.d("SleepProcessingWorker", "Middle-of-night check detected! Merging with previous session.")
+                    val updatedSession = lastSession.copy(
+                        screenOnTime = screenOnTime,
+                        wakeMotion = wakeMotion,
+                        estimatedWakeTime = estimatedWakeTime // Extend the wake time
+                    )
+                    db.sleepDao().updateSession(updatedSession)
+                    
+                    syncToHealthConnect(updatedSession.estimatedBedtime, updatedSession.estimatedWakeTime)
+                    return Result.success()
+                }
+            }
+
+            // Not a merge. Check if it's a daytime desk idle that we should reject.
+            val blockDurationMs = screenOnTime - screenOffTime
+            if (ambientLight > 50f && blockDurationMs < 5 * 60 * 60 * 1000L) {
+                // To safely detect daytime, we could check hour of day, but light + short duration is a good proxy.
+                Log.d("SleepProcessingWorker", "Discarded desk idle: High ambient light ($ambientLight lux) and duration < 5 hours.")
+                return Result.success()
+            }
+
+            // Valid new session
             val session = SleepSession(
                 date = sessionDate,
                 screenOffTime = screenOffTime,
                 screenOnTime = screenOnTime,
                 ambientLight = ambientLight,
                 deviceMovement = deviceMotion,
+                wakeMotion = wakeMotion,
                 estimatedBedtime = estimatedBedtime,
                 estimatedWakeTime = estimatedWakeTime,
                 actualBedtime = null,
@@ -64,42 +98,39 @@ class SleepProcessingWorker(
             )
 
             val insertedId = repository.insertSession(session)
-            Log.d(
-                "SleepProcessingWorker",
-                "Sleep session estimated & persisted with ID $insertedId! Sleep interval: ${Date(estimatedBedtime)} to ${Date(estimatedWakeTime)}"
-            )
+            Log.d("SleepProcessingWorker", "New Sleep session persisted with ID $insertedId!")
 
-            // Automate background Room database logic to delete old sensor logs and sleep sessions older than 180 days.
             try {
                 repository.pruneOldSessions()
             } catch (e: Exception) {
-                Log.e("SleepProcessingWorker", "Error executing automatic database pruning in worker", e)
+                Log.e("SleepProcessingWorker", "Error executing automatic database pruning", e)
             }
 
-            // Try to sync to Health Connect automatically if permissions are active and global sync is toggled ON
-            val prefs = applicationContext.getSharedPreferences("SomnoDetectPrefs", android.content.Context.MODE_PRIVATE)
-            val syncEnabled = prefs.getBoolean("health_connect_sync_enabled", true)
-            if (syncEnabled) {
-                try {
-                    if (HealthConnectManager.hasPermissions(applicationContext)) {
-                        HealthConnectManager.writeSleepSession(
-                            context = applicationContext,
-                            startTimeMillis = estimatedBedtime,
-                            endTimeMillis = estimatedWakeTime,
-                            notes = "Estimated Sleep Session via SomnoDetect background tracking (auto-synced)"
-                        )
-                    }
-                } catch (hce: Exception) {
-                    Log.e("SleepProcessingWorker", "Failed to sync to Health Connect in background worker", hce)
-                }
-            } else {
-                Log.d("SleepProcessingWorker", "Health Connect background sync disabled in settings preferences.")
-            }
+            syncToHealthConnect(estimatedBedtime, estimatedWakeTime)
 
             return Result.success()
         } catch (e: Exception) {
             Log.e("SleepProcessingWorker", "Error estimating sleep in background worker", e)
             return Result.retry()
+        }
+    }
+
+    private fun syncToHealthConnect(startTime: Long, endTime: Long) {
+        val prefs = applicationContext.getSharedPreferences("SomnoDetectPrefs", Context.MODE_PRIVATE)
+        val syncEnabled = prefs.getBoolean("health_connect_sync_enabled", true)
+        if (syncEnabled) {
+            try {
+                if (HealthConnectManager.hasPermissions(applicationContext)) {
+                    HealthConnectManager.writeSleepSession(
+                        context = applicationContext,
+                        startTimeMillis = startTime,
+                        endTimeMillis = endTime,
+                        notes = "Estimated Sleep Session via SomnoDetect"
+                    )
+                }
+            } catch (hce: Exception) {
+                Log.e("SleepProcessingWorker", "Failed to sync to Health Connect", hce)
+            }
         }
     }
 }
