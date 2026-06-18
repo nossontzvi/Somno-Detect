@@ -10,6 +10,10 @@ import com.example.data.SleepSession
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import androidx.core.app.NotificationCompat
 
 /**
  * Processes valid sleep block candidates and intelligently merges them or discards them.
@@ -76,9 +80,29 @@ class SleepProcessingWorker(
 
             // Not a merge. Check if it's a daytime desk idle that we should reject.
             val blockDurationMs = screenOnTime - screenOffTime
-            if (ambientLight > 50f && blockDurationMs < 5 * 60 * 60 * 1000L) {
-                // To safely detect daytime, we could check hour of day, but light + short duration is a good proxy.
-                Log.d("SleepProcessingWorker", "Discarded desk idle: High ambient light ($ambientLight lux) and duration < 5 hours.")
+            
+            val prefs = applicationContext.getSharedPreferences("SomnoDetectPrefs", Context.MODE_PRIVATE)
+            val usualBedHour = prefs.getFloat("usual_bedtime_hour", 23f)
+            val usualWakeHour = prefs.getFloat("usual_wake_hour", 7f)
+            val minSleep = prefs.getFloat("minimum_sleep_hours", 6f)
+            
+            val calendar = java.util.Calendar.getInstance()
+            calendar.timeInMillis = screenOffTime
+            val hourOff = calendar.get(java.util.Calendar.HOUR_OF_DAY)
+            
+            // Determine if the screen off event occurred during their defined daytime
+            val isDaytime = if (usualBedHour > usualWakeHour) {
+                hourOff >= usualWakeHour && hourOff < usualBedHour
+            } else {
+                hourOff >= usualWakeHour || hourOff < usualBedHour
+            }
+
+            if (isDaytime && blockDurationMs < 5 * 60 * 60 * 1000L) {
+                Log.d("SleepProcessingWorker", "Discarded desk idle: Occurred safely outside usual sleep window (${usualBedHour} - ${usualWakeHour}) and duration < 5 hours.")
+                return Result.success()
+            } else if (ambientLight > 50f && blockDurationMs < 3 * 60 * 60 * 1000L) {
+                // Secondary check for extremely bright environments + short duration
+                Log.d("SleepProcessingWorker", "Discarded desk idle: High ambient light ($ambientLight lux) and duration < 3 hours.")
                 return Result.success()
             }
 
@@ -107,6 +131,10 @@ class SleepProcessingWorker(
             }
 
             syncToHealthConnect(estimatedBedtime, estimatedWakeTime)
+            
+            val durationHours = session.estimatedDurationMinutes!! / 60f
+            val isOptimal = durationHours >= minSleep
+            sendMorningNotification(durationHours, isOptimal)
 
             return Result.success()
         } catch (e: Exception) {
@@ -132,5 +160,39 @@ class SleepProcessingWorker(
                 Log.e("SleepProcessingWorker", "Failed to sync to Health Connect", hce)
             }
         }
+    }
+
+    private fun sendMorningNotification(durationHours: Float, isOptimal: Boolean) {
+        val notificationManager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        
+        val hours = durationHours.toInt()
+        val mins = ((durationHours - hours) * 60).toInt()
+        val durationStr = "${hours}h ${mins}m"
+        
+        val title = "Good Morning!"
+        val content = if (isOptimal) {
+            "You slept for $durationStr. Optimal Recovery achieved."
+        } else {
+            "You slept for $durationStr. Insufficient Recovery."
+        }
+        
+        // Launch main activity on tap
+        val intent = Intent(applicationContext, Class.forName("com.example.MainActivity")).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            applicationContext, 0, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(applicationContext, "sleep_monitor_channel")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(content)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+
+        notificationManager.notify(2002, builder.build())
     }
 }

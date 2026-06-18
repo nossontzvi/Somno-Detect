@@ -57,6 +57,8 @@ fun SettingsScreen(
     var movementThreshold by remember { mutableStateOf(prefs.getFloat("sensor_movement_threshold", 0.05f)) }
     var darknessThreshold by remember { mutableStateOf(prefs.getFloat("sensor_darkness_threshold", 5.0f)) }
     var sleepTargetHours by remember { mutableStateOf(prefs.getFloat("sleep_duration_target_hours", 8.0f)) }
+    var usualBedHour by remember { mutableStateOf(prefs.getFloat("usual_bedtime_hour", 23f)) }
+    var usualWakeHour by remember { mutableStateOf(prefs.getFloat("usual_wake_hour", 7f)) }
 
     // Dialog state for factory reset confirmation
     var showResetConfirmation by remember { mutableStateOf(false) }
@@ -347,6 +349,91 @@ fun SettingsScreen(
                         modifier = Modifier.testTag("minimum_sleep_slider")
                     )
                 }
+
+                Divider(color = Color.White.copy(alpha = 0.05f), modifier = Modifier.padding(vertical = 12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Typical Bedtime",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Used to ruthlessly reject false sleep detections during the day.",
+                            color = Color.LightGray,
+                            fontSize = 14.sp,
+                            lineHeight = 18.sp,
+                            modifier = Modifier.fillMaxWidth(0.85f)
+                        )
+                    }
+                    Text(
+                        text = String.format(Locale.getDefault(), "%02d:00", usualBedHour.toInt()),
+                        color = StellarCyan,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Slider(
+                    value = usualBedHour,
+                    onValueChange = {
+                        usualBedHour = it
+                        prefs.edit().putFloat("usual_bedtime_hour", it).apply()
+                    },
+                    valueRange = 0f..23f,
+                    steps = 22,
+                    colors = SliderDefaults.colors(
+                        thumbColor = StellarCyan,
+                        activeTrackColor = StellarCyan,
+                        inactiveTrackColor = Color.DarkGray
+                    )
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Typical Wake Time",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        text = String.format(Locale.getDefault(), "%02d:00", usualWakeHour.toInt()),
+                        color = StellarCyan,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Slider(
+                    value = usualWakeHour,
+                    onValueChange = {
+                        usualWakeHour = it
+                        prefs.edit().putFloat("usual_wake_hour", it).apply()
+                    },
+                    valueRange = 0f..23f,
+                    steps = 22,
+                    colors = SliderDefaults.colors(
+                        thumbColor = StellarCyan,
+                        activeTrackColor = StellarCyan,
+                        inactiveTrackColor = Color.DarkGray
+                    )
+                )
             }
         }
 

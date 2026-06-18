@@ -76,11 +76,14 @@ fun SleepDashboardScreen(
     // Read sleep target hours from SharedPreferences dynamically
     val prefs = remember { context.getSharedPreferences("SomnoDetectPrefs", android.content.Context.MODE_PRIVATE) }
     var sleepTargetHoursState by remember { mutableStateOf(prefs.getFloat("sleep_duration_target_hours", 8.0f)) }
+    var minSleepHoursState by remember { mutableStateOf(prefs.getFloat("minimum_sleep_hours", 6.0f)) }
 
     DisposableEffect(context) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
             if (key == "sleep_duration_target_hours") {
                 sleepTargetHoursState = p.getFloat("sleep_duration_target_hours", 8.0f)
+            } else if (key == "minimum_sleep_hours") {
+                minSleepHoursState = p.getFloat("minimum_sleep_hours", 6.0f)
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -290,6 +293,7 @@ fun SleepDashboardScreen(
                 SleepEstimateDial(
                     latestSession = latestSession,
                     targetHours = sleepTargetHoursState,
+                    minSleep = minSleepHoursState,
                     sessions = sessions
                 )
             }
@@ -581,12 +585,14 @@ fun SleepDashboardScreen(
 
         if (showOnboarding) {
             OnboardingDialog(
-                onComplete = { age, minSleep, targetSleep ->
+                onComplete = { age, minSleep, targetSleep, bedHour, wakeHour ->
                     prefs.edit().apply {
                         putBoolean("has_completed_onboarding", true)
                         putInt("user_age", age)
                         putFloat("minimum_sleep_hours", minSleep)
                         putFloat("sleep_duration_target_hours", targetSleep)
+                        putFloat("usual_bedtime_hour", bedHour)
+                        putFloat("usual_wake_hour", wakeHour)
                         apply()
                     }
                     showOnboarding = false
@@ -597,10 +603,12 @@ fun SleepDashboardScreen(
 }
 
 @Composable
-fun OnboardingDialog(onComplete: (Int, Float, Float) -> Unit) {
+fun OnboardingDialog(onComplete: (Int, Float, Float, Float, Float) -> Unit) {
     var age by remember { mutableStateOf(30f) }
     var minSleep by remember { mutableStateOf(6f) }
     var targetSleep by remember { mutableStateOf(8f) }
+    var bedHour by remember { mutableStateOf(23f) } // 11 PM
+    var wakeHour by remember { mutableStateOf(7f) } // 7 AM
 
     // Auto-calculate target sleep based on age
     LaunchedEffect(age) {
@@ -692,10 +700,34 @@ fun OnboardingDialog(onComplete: (Int, Float, Float) -> Unit) {
                     colors = SliderDefaults.colors(thumbColor = NebulaTeal, activeTrackColor = NebulaTeal)
                 )
 
+                Spacer(modifier = Modifier.height(24.dp))
+
+                Text("Typical Bedtime", color = Color.White, fontWeight = FontWeight.Bold)
+                Text("${String.format(Locale.getDefault(), "%02d:00", bedHour.toInt())}", color = StellarCyan, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                Slider(
+                    value = bedHour,
+                    onValueChange = { bedHour = it },
+                    valueRange = 0f..23f,
+                    steps = 22,
+                    colors = SliderDefaults.colors(thumbColor = StellarCyan, activeTrackColor = StellarCyan)
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text("Typical Wake Time", color = Color.White, fontWeight = FontWeight.Bold)
+                Text("${String.format(Locale.getDefault(), "%02d:00", wakeHour.toInt())}", color = StellarCyan, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                Slider(
+                    value = wakeHour,
+                    onValueChange = { wakeHour = it },
+                    valueRange = 0f..23f,
+                    steps = 22,
+                    colors = SliderDefaults.colors(thumbColor = StellarCyan, activeTrackColor = StellarCyan)
+                )
+
                 Spacer(modifier = Modifier.height(32.dp))
 
                 Button(
-                    onClick = { onComplete(age.toInt(), minSleep, targetSleep) },
+                    onClick = { onComplete(age.toInt(), minSleep, targetSleep, bedHour, wakeHour) },
                     colors = ButtonDefaults.buttonColors(containerColor = SoftPurple, contentColor = Color.White),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -903,8 +935,19 @@ fun BatteryEfficientDiagnosticCard() {
 fun SleepEstimateDial(
     latestSession: SleepSession?,
     targetHours: Float,
+    minSleep: Float,
     sessions: List<SleepSession>
 ) {
+    val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition()
+    val pulseAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.6f,
+        targetValue = 1.0f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(1500, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+        )
+    )
+
     Card(
         colors = CardDefaults.cardColors(containerColor = CardIndigo),
         shape = RoundedCornerShape(24.dp),
@@ -949,26 +992,59 @@ fun SleepEstimateDial(
                 val mins = (durMin ?: 0) % 60
                 val actualHours = (durMin ?: 0) / 60f
 
-                Text(
-                    text = "${hours}h ${mins}m",
-                    color = Color.White,
-                    fontSize = 38.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontFamily = FontFamily.Monospace
-                )
+                val isOptimal = actualHours >= minSleep
+                val recoveryColor = if (isOptimal) AccentGold else Color(0xFFFF5252) // Emerald/Gold vs Neon Amber/Red
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.8f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(recoveryColor.copy(alpha = 0.1f * pulseAlpha))
+                        .border(1.dp, recoveryColor.copy(alpha = 0.3f * pulseAlpha), RoundedCornerShape(16.dp))
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "${hours}h ${mins}m",
+                            color = Color.White,
+                            fontSize = 38.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFamily = FontFamily.Monospace,
+                            style = androidx.compose.ui.text.TextStyle(
+                                shadow = androidx.compose.ui.graphics.Shadow(
+                                    color = recoveryColor.copy(alpha = 0.6f * pulseAlpha),
+                                    offset = androidx.compose.ui.geometry.Offset(0f, 0f),
+                                    blurRadius = 15f
+                                )
+                            )
+                        )
+                        
+                        Spacer(modifier = Modifier.height(4.dp))
+                        
+                        Text(
+                            text = if (isOptimal) "✓ OPTIMAL RECOVERY" else "⚠ INSUFFICIENT RECOVERY",
+                            color = recoveryColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
                     text = if (latestSession.isCorrected) "✓ User Adjusted & Refined" else "✦ Machine Learning Estimated",
                     color = if (latestSession.isCorrected) AccentGold else StellarCyan,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 2.dp)
+                    fontWeight = FontWeight.SemiBold
                 )
 
                 // Linear Recovery Progress Gauge
                 val recoveryPercent = if (targetHours > 0f) ((actualHours / targetHours) * 100).roundToInt().coerceAtMost(100) else 0
                 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(16.dp))
                 
                 Row(
                     modifier = Modifier.fillMaxWidth(0.9f),
@@ -983,7 +1059,7 @@ fun SleepEstimateDial(
                     )
                     Text(
                         text = "$recoveryPercent%",
-                        color = AccentGold,
+                        color = recoveryColor,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -997,7 +1073,7 @@ fun SleepEstimateDial(
                         .fillMaxWidth(0.9f)
                         .height(8.dp)
                         .clip(RoundedCornerShape(4.dp)),
-                    color = AccentGold,
+                    color = recoveryColor,
                     trackColor = Color.White.copy(alpha = 0.1f)
                 )
 
