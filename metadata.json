@@ -1,0 +1,6 @@
+{
+  "name": "SomnoDetect",
+  "description": "On-device AI sleep estimation engine using battery-efficient sensor diagnostics and local supervised learning.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
