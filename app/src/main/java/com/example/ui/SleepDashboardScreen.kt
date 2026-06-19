@@ -670,7 +670,7 @@ fun OnboardingDialog(onComplete: (Int, Float, Float, Float, Float) -> Unit) {
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 420.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = currentStep == 1,
                         enter = fadeIn() + slideInHorizontally(initialOffsetX = { -it }),
                         exit = fadeOut() + slideOutHorizontally(targetOffsetX = { -it })
@@ -730,7 +730,7 @@ fun OnboardingDialog(onComplete: (Int, Float, Float, Float, Float) -> Unit) {
                         }
                     }
 
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = currentStep == 2,
                         enter = fadeIn() + slideInHorizontally(initialOffsetX = { it }),
                         exit = fadeOut() + slideOutHorizontally(targetOffsetX = { it })
