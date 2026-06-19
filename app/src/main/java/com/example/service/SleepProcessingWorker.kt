@@ -90,15 +90,18 @@ class SleepProcessingWorker(
             calendar.timeInMillis = screenOffTime
             val hourOff = calendar.get(java.util.Calendar.HOUR_OF_DAY)
             
-            // Determine if the screen off event occurred during their defined daytime
-            val isDaytime = if (usualBedHour > usualWakeHour) {
-                hourOff >= usualWakeHour && hourOff < usualBedHour
+            // Determine if the screen off event occurred DEEP during their defined daytime (with a 2-hour buffer)
+            val dayStart = (usualWakeHour + 2f) % 24f
+            val dayEnd = if (usualBedHour - 2f < 0f) usualBedHour - 2f + 24f else usualBedHour - 2f
+            
+            val isDeepDaytime = if (dayEnd > dayStart) {
+                hourOff >= dayStart && hourOff < dayEnd
             } else {
-                hourOff >= usualWakeHour || hourOff < usualBedHour
+                hourOff >= dayStart || hourOff < dayEnd
             }
 
-            if (isDaytime && blockDurationMs < 5 * 60 * 60 * 1000L) {
-                Log.d("SleepProcessingWorker", "Discarded desk idle: Occurred safely outside usual sleep window (${usualBedHour} - ${usualWakeHour}) and duration < 5 hours.")
+            if (isDeepDaytime && blockDurationMs < 5 * 60 * 60 * 1000L) {
+                Log.d("SleepProcessingWorker", "Discarded desk idle: Occurred safely deep outside usual sleep window (${usualBedHour} - ${usualWakeHour}) and duration < 5 hours.")
                 return Result.success()
             } else if (ambientLight > 50f && blockDurationMs < 3 * 60 * 60 * 1000L) {
                 // Secondary check for extremely bright environments + short duration
@@ -132,7 +135,7 @@ class SleepProcessingWorker(
 
             syncToHealthConnect(estimatedBedtime, estimatedWakeTime)
             
-            val durationHours = session.estimatedDurationMinutes!! / 60f
+            val durationHours = session.estimatedDurationMinutes / 60f
             val isOptimal = durationHours >= minSleep
             sendMorningNotification(durationHours, isOptimal)
 
@@ -143,7 +146,7 @@ class SleepProcessingWorker(
         }
     }
 
-    private fun syncToHealthConnect(startTime: Long, endTime: Long) {
+    private suspend fun syncToHealthConnect(startTime: Long, endTime: Long) {
         val prefs = applicationContext.getSharedPreferences("SomnoDetectPrefs", Context.MODE_PRIVATE)
         val syncEnabled = prefs.getBoolean("health_connect_sync_enabled", true)
         if (syncEnabled) {

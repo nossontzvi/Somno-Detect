@@ -3,8 +3,6 @@ package com.example.ui
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,7 +13,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -25,9 +22,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.AppDatabase
 import com.example.data.SleepSession
 import com.example.ui.viewmodel.SleepViewModel
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
@@ -372,31 +369,34 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth(0.85f)
                         )
                     }
-                    Text(
-                        text = String.format(Locale.getDefault(), "%02d:00", usualBedHour.toInt()),
-                        color = StellarCyan,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                Slider(
-                    value = usualBedHour,
-                    onValueChange = {
-                        usualBedHour = it
-                        prefs.edit().putFloat("usual_bedtime_hour", it).apply()
+                
+                val bedHourInt = usualBedHour.toInt()
+                val bedMinuteInt = ((usualBedHour - bedHourInt) * 60).roundToInt()
+                
+                Button(
+                    onClick = { 
+                        android.app.TimePickerDialog(
+                            context,
+                            { _, hourOfDay, minute ->
+                                val newValue = hourOfDay.toFloat() + (minute.toFloat() / 60f)
+                                usualBedHour = newValue
+                                prefs.edit().putFloat("usual_bedtime_hour", newValue).apply()
+                            },
+                            bedHourInt,
+                            bedMinuteInt,
+                            false
+                        ).show()
                     },
-                    valueRange = 0f..23f,
-                    steps = 22,
-                    colors = SliderDefaults.colors(
-                        thumbColor = StellarCyan,
-                        activeTrackColor = StellarCyan,
-                        inactiveTrackColor = Color.DarkGray
-                    )
-                )
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, StellarCyan),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(String.format(Locale.getDefault(), "%02d:%02d", bedHourInt, bedMinuteInt), color = StellarCyan, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -411,29 +411,32 @@ fun SettingsScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                     }
-                    Text(
-                        text = String.format(Locale.getDefault(), "%02d:00", usualWakeHour.toInt()),
-                        color = StellarCyan,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                Slider(
-                    value = usualWakeHour,
-                    onValueChange = {
-                        usualWakeHour = it
-                        prefs.edit().putFloat("usual_wake_hour", it).apply()
+                
+                val wakeHourInt = usualWakeHour.toInt()
+                val wakeMinuteInt = ((usualWakeHour - wakeHourInt) * 60).roundToInt()
+                
+                Button(
+                    onClick = { 
+                        android.app.TimePickerDialog(
+                            context,
+                            { _, hourOfDay, minute ->
+                                val newValue = hourOfDay.toFloat() + (minute.toFloat() / 60f)
+                                usualWakeHour = newValue
+                                prefs.edit().putFloat("usual_wake_hour", newValue).apply()
+                            },
+                            wakeHourInt,
+                            wakeMinuteInt,
+                            false
+                        ).show()
                     },
-                    valueRange = 0f..23f,
-                    steps = 22,
-                    colors = SliderDefaults.colors(
-                        thumbColor = StellarCyan,
-                        activeTrackColor = StellarCyan,
-                        inactiveTrackColor = Color.DarkGray
-                    )
-                )
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, StellarCyan),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(String.format(Locale.getDefault(), "%02d:%02d", wakeHourInt, wakeMinuteInt), color = StellarCyan, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                }
             }
         }
 

@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.ModelWeights
@@ -608,7 +609,12 @@ fun OnboardingDialog(onComplete: (Int, Float, Float, Float, Float) -> Unit) {
     var minSleep by remember { mutableStateOf(6f) }
     var targetSleep by remember { mutableStateOf(8f) }
     var bedHour by remember { mutableStateOf(23f) } // 11 PM
+    var bedMinute by remember { mutableStateOf(0f) }
     var wakeHour by remember { mutableStateOf(7f) } // 7 AM
+    var wakeMinute by remember { mutableStateOf(0f) }
+    
+    var currentStep by remember { mutableStateOf(1) }
+    val context = LocalContext.current
 
     // Auto-calculate target sleep based on age
     LaunchedEffect(age) {
@@ -635,7 +641,7 @@ fun OnboardingDialog(onComplete: (Int, Float, Float, Float, Float) -> Unit) {
                 .padding(16.dp)
         ) {
             Column(
-                modifier = Modifier.padding(24.dp),
+                modifier = Modifier.padding(24.dp).animateContentSize(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Icon(
@@ -660,80 +666,153 @@ fun OnboardingDialog(onComplete: (Int, Float, Float, Float, Float) -> Unit) {
                     modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)
                 )
 
-                Text("What is your age?", color = Color.White, fontWeight = FontWeight.Bold)
-                Text("${age.toInt()} years old", color = AccentGold, fontSize = 24.sp, fontWeight = FontWeight.Black)
-                Text(
-                    "Target sleep calculated: ${targetSleep}h",
-                    color = Color.Gray,
-                    fontSize = 12.sp,
-                )
-                Slider(
-                    value = age,
-                    onValueChange = { age = it },
-                    valueRange = 10f..100f,
-                    colors = SliderDefaults.colors(thumbColor = AccentGold, activeTrackColor = AccentGold)
-                )
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                Text("What is the minimum amount of sleep you typically get a night (excluding rare occasions)?", 
-                    color = Color.White, 
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    fontSize = 13.sp
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    "To deliver maximum tracking accuracy, SomnoDetect optimizes its analysis around your core overnight sleep cycles, omitting daytime naps.",
-                    color = Color.Gray,
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                
-                Text("${String.format(java.util.Locale.getDefault(), "%.1f", minSleep)} hours", color = NebulaTeal, fontSize = 24.sp, fontWeight = FontWeight.Black)
-                Slider(
-                    value = minSleep,
-                    onValueChange = { minSleep = it },
-                    valueRange = 2f..10f,
-                    colors = SliderDefaults.colors(thumbColor = NebulaTeal, activeTrackColor = NebulaTeal)
-                )
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                Text("Typical Bedtime", color = Color.White, fontWeight = FontWeight.Bold)
-                Text("${String.format(Locale.getDefault(), "%02d:00", bedHour.toInt())}", color = StellarCyan, fontSize = 24.sp, fontWeight = FontWeight.Black)
-                Slider(
-                    value = bedHour,
-                    onValueChange = { bedHour = it },
-                    valueRange = 0f..23f,
-                    steps = 22,
-                    colors = SliderDefaults.colors(thumbColor = StellarCyan, activeTrackColor = StellarCyan)
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Text("Typical Wake Time", color = Color.White, fontWeight = FontWeight.Bold)
-                Text("${String.format(Locale.getDefault(), "%02d:00", wakeHour.toInt())}", color = StellarCyan, fontSize = 24.sp, fontWeight = FontWeight.Black)
-                Slider(
-                    value = wakeHour,
-                    onValueChange = { wakeHour = it },
-                    valueRange = 0f..23f,
-                    steps = 22,
-                    colors = SliderDefaults.colors(thumbColor = StellarCyan, activeTrackColor = StellarCyan)
-                )
-
-                Spacer(modifier = Modifier.height(32.dp))
-
-                Button(
-                    onClick = { onComplete(age.toInt(), minSleep, targetSleep, bedHour, wakeHour) },
-                    colors = ButtonDefaults.buttonColors(containerColor = SoftPurple, contentColor = Color.White),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
+                Box(
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 420.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text("START TRACKING", fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    AnimatedVisibility(
+                        visible = currentStep == 1,
+                        enter = fadeIn() + slideInHorizontally(initialOffsetX = { -it }),
+                        exit = fadeOut() + slideOutHorizontally(targetOffsetX = { -it })
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Text("What is your age?", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("${age.toInt()} years old", color = AccentGold, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                            Text(
+                                "Target sleep calculated: ${targetSleep}h",
+                                color = Color.Gray,
+                                fontSize = 12.sp,
+                            )
+                            Slider(
+                                value = age,
+                                onValueChange = { age = it },
+                                valueRange = 10f..100f,
+                                colors = SliderDefaults.colors(thumbColor = AccentGold, activeTrackColor = AccentGold)
+                            )
+
+                            Spacer(modifier = Modifier.height(24.dp))
+
+                            Text("What is the minimum amount of sleep you typically get a night (excluding rare occasions and naps)?", 
+                                color = Color.White, 
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                fontSize = 13.sp
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                "To deliver maximum tracking accuracy, SomnoDetect optimizes its analysis around your core overnight sleep cycles, omitting daytime naps.",
+                                color = Color.Gray,
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            
+                            Text("${String.format(java.util.Locale.getDefault(), "%.1f", minSleep)} hours", color = NebulaTeal, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                            Slider(
+                                value = minSleep,
+                                onValueChange = { minSleep = it },
+                                valueRange = 2f..10f,
+                                colors = SliderDefaults.colors(thumbColor = NebulaTeal, activeTrackColor = NebulaTeal)
+                            )
+
+                            Spacer(modifier = Modifier.height(32.dp))
+
+                            Button(
+                                onClick = { currentStep = 2 },
+                                colors = ButtonDefaults.buttonColors(containerColor = SoftPurple, contentColor = Color.White),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                            ) {
+                                Text("NEXT", fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = currentStep == 2,
+                        enter = fadeIn() + slideInHorizontally(initialOffsetX = { it }),
+                        exit = fadeOut() + slideOutHorizontally(targetOffsetX = { it })
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Text("Typical Bedtime", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("Used to prevent the app from tracking daytime idleness.", color = Color.Gray, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 12.dp))
+                            
+                            val bedTimeString = String.format(Locale.getDefault(), "%02d:%02d", bedHour.toInt(), bedMinute.toInt())
+                            Button(
+                                onClick = { 
+                                    android.app.TimePickerDialog(
+                                        context,
+                                        { _, hourOfDay, minute ->
+                                            bedHour = hourOfDay.toFloat()
+                                            bedMinute = minute.toFloat()
+                                        },
+                                        bedHour.toInt(),
+                                        bedMinute.toInt(),
+                                        false
+                                    ).show()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, StellarCyan),
+                                modifier = Modifier.fillMaxWidth(0.8f)
+                            ) {
+                                Text(bedTimeString, color = StellarCyan, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                            }
+
+                            Spacer(modifier = Modifier.height(24.dp))
+
+                            Text("Typical Wake Time", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("Sets the morning boundary for sleep analytics.", color = Color.Gray, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 12.dp))
+
+                            val wakeTimeString = String.format(Locale.getDefault(), "%02d:%02d", wakeHour.toInt(), wakeMinute.toInt())
+                            Button(
+                                onClick = { 
+                                    android.app.TimePickerDialog(
+                                        context,
+                                        android.R.style.Theme_DeviceDefault_Dialog,
+                                        { _, hourOfDay, minute ->
+                                            wakeHour = hourOfDay.toFloat()
+                                            wakeMinute = minute.toFloat()
+                                        },
+                                        wakeHour.toInt(),
+                                        wakeMinute.toInt(),
+                                        false
+                                    ).show()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, StellarCyan),
+                                modifier = Modifier.fillMaxWidth(0.8f)
+                            ) {
+                                Text(wakeTimeString, color = StellarCyan, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                            }
+
+                            Spacer(modifier = Modifier.height(32.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                TextButton(onClick = { currentStep = 1 }) {
+                                    Text("BACK", color = Color.Gray)
+                                }
+                                Button(
+                                    onClick = { 
+                                        val finalBedHour = bedHour + (bedMinute / 60f)
+                                        val finalWakeHour = wakeHour + (wakeMinute / 60f)
+                                        onComplete(age.toInt(), minSleep, targetSleep, finalBedHour, finalWakeHour) 
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = SoftPurple, contentColor = Color.White),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp)
+                                        .padding(start = 8.dp)
+                                ) {
+                                    Text("START", fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1035,7 +1114,7 @@ fun SleepEstimateDial(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = if (latestSession.isCorrected) "✓ User Adjusted & Refined" else "✦ Machine Learning Estimated",
+                    text = if (latestSession.isCorrected) "✎ User Adjusted & Refined" else "✦ Machine Learning Estimated",
                     color = if (latestSession.isCorrected) AccentGold else StellarCyan,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
