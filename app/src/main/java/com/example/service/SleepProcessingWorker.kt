@@ -53,34 +53,8 @@ class SleepProcessingWorker(
 
             val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
             val sessionDate = dateFormat.format(Date(screenOffTime))
-
-            if (lastSession != null) {
-                val gapMs = screenOffTime - lastSession.screenOnTime
-                
-                // Merge conditions:
-                // 1. Gap is < 2 hours
-                // 2. Wake motion of the LAST session was low (they didn't get out of bed)
-                // 3. Same calendar day (approx)
-                
-                val isMiddleOfNightCheck = gapMs < (2 * 60 * 60 * 1000L) && lastSession.wakeMotion < 0.6f
-                
-                if (isMiddleOfNightCheck) {
-                    Log.d("SleepProcessingWorker", "Middle-of-night check detected! Merging with previous session.")
-                    val updatedSession = lastSession.copy(
-                        screenOnTime = screenOnTime,
-                        wakeMotion = wakeMotion,
-                        estimatedWakeTime = estimatedWakeTime // Extend the wake time
-                    )
-                    db.sleepDao().updateSession(updatedSession)
-                    
-                    syncToHealthConnect(updatedSession.estimatedBedtime, updatedSession.estimatedWakeTime)
-                    return Result.success()
-                }
-            }
-
-            // Not a merge. Check if it's a daytime desk idle that we should reject.
-            val blockDurationMs = screenOnTime - screenOffTime
             
+            // Fetch user preferences for daytime calculations
             val prefs = applicationContext.getSharedPreferences("SomnoDetectPrefs", Context.MODE_PRIVATE)
             val usualBedHour = prefs.getFloat("usual_bedtime_hour", 23f)
             val usualWakeHour = prefs.getFloat("usual_wake_hour", 7f)
@@ -99,6 +73,33 @@ class SleepProcessingWorker(
             } else {
                 hourOff >= dayStart || hourOff < dayEnd
             }
+
+            if (lastSession != null) {
+                val gapMs = screenOffTime - lastSession.screenOnTime
+                
+                // Merge conditions:
+                // 1. Gap is < 45 minutes (was 2 hours, which was too aggressive and merged daytime usage)
+                // 2. Wake motion of the LAST session was low (they didn't get out of bed)
+                // 3. The new screen off event is NOT in deep daytime
+                
+                val isMiddleOfNightCheck = gapMs < (45 * 60 * 1000L) && lastSession.wakeMotion < 0.6f && !isDeepDaytime
+                
+                if (isMiddleOfNightCheck) {
+                    Log.d("SleepProcessingWorker", "Middle-of-night check detected! Merging with previous session.")
+                    val updatedSession = lastSession.copy(
+                        screenOnTime = screenOnTime,
+                        wakeMotion = wakeMotion,
+                        estimatedWakeTime = estimatedWakeTime // Extend the wake time
+                    )
+                    db.sleepDao().updateSession(updatedSession)
+                    
+                    syncToHealthConnect(updatedSession.estimatedBedtime, updatedSession.estimatedWakeTime)
+                    return Result.success()
+                }
+            }
+
+            // Not a merge. Check if it's a daytime desk idle that we should reject.
+            val blockDurationMs = screenOnTime - screenOffTime
 
             if (isDeepDaytime && blockDurationMs < 5 * 60 * 60 * 1000L) {
                 Log.d("SleepProcessingWorker", "Discarded desk idle: Occurred safely deep outside usual sleep window (${usualBedHour} - ${usualWakeHour}) and duration < 5 hours.")
