@@ -46,7 +46,6 @@ class SleepViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            repository.insertMockupSessionsIfEmpty()
             try {
                 repository.pruneOldSessions()
             } catch (e: Exception) {
