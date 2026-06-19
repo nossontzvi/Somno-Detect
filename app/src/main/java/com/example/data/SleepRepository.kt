@@ -59,8 +59,9 @@ class SleepRepository(private val sleepDao: SleepDao) {
         
         val estimatedBedtime = screenOffTime + delayMillis
         
-        // Wake-up is very highly correlated with first screen interaction
-        val estimatedWakeTime = screenOnTime
+        // Wake-up is very highly correlated with first screen interaction, minus learned wake delay
+        val wakeDelayMillis = (max(0f, min(w.wakeDelayMinutes, 120f)) * 60 * 1000).toLong()
+        val estimatedWakeTime = screenOnTime - wakeDelayMillis
         
         return Pair(estimatedBedtime, estimatedWakeTime)
     }
@@ -115,11 +116,18 @@ class SleepRepository(private val sleepDao: SleepDao) {
         newWeightMotion = max(0.0f, min(newWeightMotion, 15.0f)) // Positive impact (more movement = longer time to sleep)
         newPersonalOffset = max(-120.0f, min(newPersonalOffset, 120.0f)) // General adjustment within 2 hours
 
+        // Wake Delay Training (Actual Wake time is usually BEFORE screen turns on)
+        val elapsedWakeMinutes = ((session.screenOnTime - actualWakeTime) / (60 * 1000)).toFloat()
+        val wakeError = elapsedWakeMinutes - weights.wakeDelayMinutes
+        var newWakeDelay = weights.wakeDelayMinutes + (lr * wakeError * 0.3f)
+        newWakeDelay = max(0.0f, min(newWakeDelay, 120.0f)) // Max 2 hours lying in bed
+
         val updatedWeights = weights.copy(
             baseDelayMinutes = newBaseDelay,
             weightLight = newWeightLight,
             weightMotion = newWeightMotion,
             userPersonalOffset = newPersonalOffset,
+            wakeDelayMinutes = newWakeDelay,
             updateCount = weights.updateCount + 1
         )
 

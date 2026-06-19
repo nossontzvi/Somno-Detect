@@ -48,69 +48,79 @@ object SleepTrackerManager {
         prefs.edit().putLong(KEY_SCREEN_OFF_TIME, screenOffTimestamp).apply()
         Log.d(TAG, "Screen OFF detected at $screenOffTimestamp. Initiating brief battery-efficient sensor diagnostics...")
 
+        val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        val wakeLock = powerManager.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "SomnoDetect::SensorSweepWakeLock")
+        wakeLock.acquire(15000L) // 15 seconds max safety timeout
+
         // Capture ambient light and movement for exactly 10 seconds, then immediately unregister
         mainScope.launch {
-            val sensorManager = appContext.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-            if (sensorManager == null) {
-                Log.e(TAG, "SensorManager not available on this device.")
-                saveSensorReadings(appContext, 0f, 0f)
-                return@launch
-            }
+            try {
+                val sensorManager = appContext.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+                if (sensorManager == null) {
+                    Log.e(TAG, "SensorManager not available on this device.")
+                    saveSensorReadings(appContext, 0f, 0f)
+                    return@launch
+                }
 
-            val lightSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT)
-            val accelSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+                val lightSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT)
+                val accelSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
-            val movementThreshold = prefs.getFloat("sensor_movement_threshold", 0.05f)
-            val darknessThreshold = prefs.getFloat("sensor_darkness_threshold", 5.0f)
+                val movementThreshold = prefs.getFloat("sensor_movement_threshold", 0.05f)
+                val darknessThreshold = prefs.getFloat("sensor_darkness_threshold", 5.0f)
 
-            val lightReadings = mutableListOf<Float>()
-            var lastX = 0f; var lastY = 0f; var lastZ = 0f
-            var totalMotionDelta = 0f; var motionReadingCounts = 0
+                val lightReadings = mutableListOf<Float>()
+                var lastX = 0f; var lastY = 0f; var lastZ = 0f
+                var totalMotionDelta = 0f; var motionReadingCounts = 0
 
-            val sensorListener = object : SensorEventListener {
-                override fun onSensorChanged(event: SensorEvent?) {
-                    if (event == null) return
-                    when (event.sensor.type) {
-                        Sensor.TYPE_LIGHT -> {
-                            val lux = event.values.getOrNull(0) ?: 0f
-                            val adjustedLux = if (lux < darknessThreshold) 0f else lux
-                            lightReadings.add(adjustedLux)
-                        }
-                        Sensor.TYPE_ACCELEROMETER -> {
-                            val x = event.values.getOrNull(0) ?: 0f
-                            val y = event.values.getOrNull(1) ?: 0f
-                            val z = event.values.getOrNull(2) ?: 0f
-                            
-                            if (lastX != 0f || lastY != 0f || lastZ != 0f) {
-                                val dx = x - lastX
-                                val dy = y - lastY
-                                val dz = z - lastZ
-                                val delta = sqrt(dx * dx + dy * dy + dz * dz)
-                                if (delta > movementThreshold) {
-                                    totalMotionDelta += delta
-                                    motionReadingCounts++
-                                }
+                val sensorListener = object : SensorEventListener {
+                    override fun onSensorChanged(event: SensorEvent?) {
+                        if (event == null) return
+                        when (event.sensor.type) {
+                            Sensor.TYPE_LIGHT -> {
+                                val lux = event.values.getOrNull(0) ?: 0f
+                                val adjustedLux = if (lux < darknessThreshold) 0f else lux
+                                lightReadings.add(adjustedLux)
                             }
-                            lastX = x; lastY = y; lastZ = z
+                            Sensor.TYPE_ACCELEROMETER -> {
+                                val x = event.values.getOrNull(0) ?: 0f
+                                val y = event.values.getOrNull(1) ?: 0f
+                                val z = event.values.getOrNull(2) ?: 0f
+                                
+                                if (lastX != 0f || lastY != 0f || lastZ != 0f) {
+                                    val dx = x - lastX
+                                    val dy = y - lastY
+                                    val dz = z - lastZ
+                                    val delta = sqrt(dx * dx + dy * dy + dz * dz)
+                                    if (delta > movementThreshold) {
+                                        totalMotionDelta += delta
+                                        motionReadingCounts++
+                                    }
+                                }
+                                lastX = x; lastY = y; lastZ = z
+                            }
                         }
                     }
+                    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
                 }
-                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+
+                if (lightSensor != null) sensorManager.registerListener(sensorListener, lightSensor, SensorManager.SENSOR_DELAY_NORMAL)
+                if (accelSensor != null) sensorManager.registerListener(sensorListener, accelSensor, SensorManager.SENSOR_DELAY_NORMAL)
+
+                delay(10000)
+
+                sensorManager.unregisterListener(sensorListener)
+                Log.d(TAG, "Unregistered sensor listeners. Diagnostic complete.")
+
+                val averageLight = if (lightReadings.isNotEmpty()) lightReadings.average().toFloat() else 0.5f
+                val motionIndex = if (motionReadingCounts > 0) (totalMotionDelta / motionReadingCounts) else 0.05f
+
+                Log.d(TAG, "Collected Screen Off metrics: Avg Light = $averageLight Lux, Motion Index = $motionIndex")
+                saveSensorReadings(appContext, averageLight, motionIndex)
+            } finally {
+                if (wakeLock.isHeld) {
+                    wakeLock.release()
+                }
             }
-
-            if (lightSensor != null) sensorManager.registerListener(sensorListener, lightSensor, SensorManager.SENSOR_DELAY_NORMAL)
-            if (accelSensor != null) sensorManager.registerListener(sensorListener, accelSensor, SensorManager.SENSOR_DELAY_NORMAL)
-
-            delay(10000)
-
-            sensorManager.unregisterListener(sensorListener)
-            Log.d(TAG, "Unregistered sensor listeners. Diagnostic complete.")
-
-            val averageLight = if (lightReadings.isNotEmpty()) lightReadings.average().toFloat() else 0.5f
-            val motionIndex = if (motionReadingCounts > 0) (totalMotionDelta / motionReadingCounts) else 0.05f
-
-            Log.d(TAG, "Collected Screen Off metrics: Avg Light = $averageLight Lux, Motion Index = $motionIndex")
-            saveSensorReadings(appContext, averageLight, motionIndex)
         }
     }
 
@@ -224,10 +234,16 @@ object SleepTrackerManager {
     }
 
     /**
-     * Recover state. Since we removed pending awake, we just clear abandoned sessions
-     * if the phone reboots and it's been a long time, but actually it's fine to leave it.
+     * Recover state. Since we removed pending awake, we check for an abandoned screen_off_time.
+     * If the service was killed during the night, the screen_on broadcast is missed.
+     * When the user opens the app, this method detects the hanging session and manually forces a wake event!
      */
     fun restoreTrackerState(context: Context) {
-        // Nothing needed here anymore, the system is purely event driven based on Screen Off/On.
+        val prefs = getPrefs(context)
+        val screenOffTime = prefs.getLong(KEY_SCREEN_OFF_TIME, 0L)
+        if (screenOffTime > 0L) {
+            Log.d(TAG, "Abandoned screen_off_time detected ($screenOffTime)! Forcing recovery onScreenOn event...")
+            onScreenOn(context)
+        }
     }
 }

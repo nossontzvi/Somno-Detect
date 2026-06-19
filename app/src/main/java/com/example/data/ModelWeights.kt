@@ -13,5 +13,6 @@ data class ModelWeights(
     val weightMotion: Float = 1.5f, // extra delay penalty per motion variance unit (moving phone = active)
     val userPersonalOffset: Float = 0.0f, // static correction offset for user's chronic offset
     val learningRate: Float = 0.05f, // gradient descent alpha
-    val updateCount: Int = 0 // tracks training iterations
+    val updateCount: Int = 0, // tracks training iterations
+    val wakeDelayMinutes: Float = 0.0f // user's personal morning lay-in-bed offset
 )

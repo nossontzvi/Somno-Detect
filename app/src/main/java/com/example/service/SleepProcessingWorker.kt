@@ -78,11 +78,11 @@ class SleepProcessingWorker(
                 val gapMs = screenOffTime - lastSession.screenOnTime
                 
                 // Merge conditions:
-                // 1. Gap is < 45 minutes (was 2 hours, which was too aggressive and merged daytime usage)
+                // 1. Gap is < 12 minutes. If you use your phone for more than 12 minutes, you are awake!
                 // 2. Wake motion of the LAST session was low (they didn't get out of bed)
                 // 3. The new screen off event is NOT in deep daytime
                 
-                val isMiddleOfNightCheck = gapMs < (45 * 60 * 1000L) && lastSession.wakeMotion < 0.6f && !isDeepDaytime
+                val isMiddleOfNightCheck = gapMs < (12 * 60 * 1000L) && lastSession.wakeMotion < 0.6f && !isDeepDaytime
                 
                 if (isMiddleOfNightCheck) {
                     Log.d("SleepProcessingWorker", "Middle-of-night check detected! Merging with previous session.")
